@@ -1,0 +1,161 @@
+enum TripMode { PERSONAL GROUP }
+enum MemberRole { ORGANIZER CO_PLANNER MEMBER GUEST }
+enum SplitType { EQUAL EXACT PERCENTAGE ITEMIZED }
+
+model User {
+  id           String       @id @default(uuid())
+  name         String
+  email        String?      @unique
+  upiId        String?
+  isGuest      Boolean      @default(false)
+  memberships  TripMember[]
+  messages     ChatMessage[]
+}
+
+model Trip {
+  id           String          @id @default(uuid())
+  title        String
+  destination  String
+  startDate    DateTime
+  endDate      DateTime
+  mode         TripMode        @default(PERSONAL)
+  inviteCode   String          @unique @default(cuid())
+  totalBudget  Float           @default(0)
+  kittyBalance Float           @default(0) // Shared UPI escrow pool
+  members      TripMember[]
+  itinerary    ItineraryItem[]
+  bookings     Booking[]
+  expenses     Expense[]
+  vaultDocs    VaultDocument[]
+  checklists   ChecklistItem[]
+  splitRules   SplitRule[]     // Smart Sub-Group presets
+  messages     ChatMessage[]
+  memories     TripMemory[]
+}
+
+model TripMember {
+  id           String     @id @default(uuid())
+  tripId       String
+  userId       String
+  role         MemberRole @default(MEMBER)
+  vetoesLeft   Int        @default(1) // 1 Hard Veto token per trip
+  kittyPaid    Float      @default(0)
+  trip         Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id])
+}
+
+model ItineraryItem {
+  id          String   @id @default(uuid())
+  tripId      String
+  dayNumber   Int
+  title       String
+  category    String   // Stay, Food, Activity, Transit
+  sourceUrl   String?  // Imported Instagram Reel / YouTube link
+  lat         Float?
+  lng         Float?
+  isVetoed    Boolean  @default(false)
+  votes       Vote[]
+  trip        Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model Vote {
+  id              String        @id @default(uuid())
+  itineraryItemId String
+  userId          String
+  isHardVeto      Boolean       @default(false)
+  item            ItineraryItem @relation(fields: [itineraryItemId], references: [id], onDelete: Cascade)
+}
+
+model Booking {
+  id          String   @id @default(uuid())
+  tripId      String
+  type        String   // Flight, Train, Hotel, Movie, Dinner, Activity
+  provider    String
+  amount      Float
+  upiTxnRef   String?  // Auto-syncs to Expense when paid
+  status      String   @default("PENDING")
+  expenseId   String?  @unique
+  trip        Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model Expense {
+  id          String         @id @default(uuid())
+  tripId      String
+  paidById    String
+  title       String
+  category    String
+  amount      Float
+  currency    String         @default("INR")
+  splitType   SplitType      @default(EQUAL)
+  paidViaPool Boolean        @default(false)
+  receiptUrl  String?
+  splits      ExpenseSplit[]
+  billItems   BillItem[]     // Tap-to-claim restaurant items
+  trip        Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model ExpenseSplit {
+  id         String  @id @default(uuid())
+  expenseId  String
+  userId     String
+  amountOwed Float
+  isSettled  Boolean @default(false)
+  expense    Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+}
+
+model BillItem {
+  id          String   @id @default(uuid())
+  expenseId   String
+  name        String
+  price       Float
+  claimedById String?  // User taps their dish on phone
+  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+}
+
+model SplitRule {
+  id        String   @id @default(uuid())
+  tripId    String
+  label     String   // e.g., "Alcohol", "Veg Food", "Cabs"
+  memberIds String[] // Default participants
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model VaultDocument {
+  id         String   @id @default(uuid())
+  tripId     String
+  title      String   // Aadhaar, Flight Ticket, Hotel Voucher
+  docType    String
+  fileUrl    String
+  isPrivate  Boolean  @default(false) // Personal IDs stay private even in Group trips
+  trip       Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model ChecklistItem {
+  id          String  @id @default(uuid())
+  tripId      String
+  label       String
+  isDoc       Boolean @default(false) // "Documents to Carry" flag
+  assignedTo  String?
+  isCompleted Boolean @default(false)
+  trip        Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  tripId    String
+  senderId  String
+  text      String
+  alertType String?  // SYSTEM_EXPENSE, SYSTEM_ITINERARY, SYSTEM_BOOKING
+  createdAt DateTime @default(now())
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  sender    User     @relation(fields: [senderId], references: [id])
+}
+
+model TripMemory {
+  id        String   @id @default(uuid())
+  tripId    String
+  dayNumber Int
+  photoUrl  String
+  caption   String?
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+}

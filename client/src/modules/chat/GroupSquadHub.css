@@ -1,0 +1,90 @@
+.role-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.role-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.65rem;
+  background: var(--bg-elevated);
+  border-radius: 10px;
+}
+
+.role-tag {
+  margin-left: 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-secondary);
+}
+
+.role-tag.organizer {
+  background: rgba(245, 158, 11, 0.18);
+  color: var(--accent-amber);
+}
+
+.role-tag.co_planner {
+  background: rgba(124, 92, 255, 0.18);
+  color: var(--accent-violet);
+}
+
+.chat-box {
+  display: flex;
+  flex-direction: column;
+  height: 400px;
+}
+
+.chat-feed {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-right: 0.3rem;
+  margin-bottom: 0.85rem;
+}
+
+.system-alert-msg {
+  background: rgba(124, 92, 255, 0.12);
+  border: 1px solid rgba(124, 92, 255, 0.3);
+  color: var(--accent-violet);
+  font-size: 0.8rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+}
+
+.system-alert-msg span {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.user-chat-msg {
+  background: var(--bg-elevated);
+  padding: 0.6rem 0.85rem;
+  border-radius: 10px;
+  align-self: flex-end;
+  max-width: 82%;
+}
+
+.user-chat-msg small {
+  color: var(--accent-mint);
+  font-size: 0.72rem;
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.chat-input-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.chat-input-row input {
+  margin-bottom: 0;
+  flex: 1;
+}

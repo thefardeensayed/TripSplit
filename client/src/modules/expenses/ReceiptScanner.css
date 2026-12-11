@@ -1,0 +1,36 @@
+.ocr-box {
+  margin-bottom: 0.85rem;
+}
+
+.ocr-upload-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.65rem;
+  background: rgba(124, 92, 255, 0.12);
+  border: 1px dashed var(--accent-violet);
+  border-radius: 10px;
+  color: var(--accent-violet);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ocr-status {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: var(--accent-mint);
+  margin-top: 0.45rem;
+}
+
+.spin-icon {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
