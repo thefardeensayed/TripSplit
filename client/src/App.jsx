@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Crown,
   Plus,
@@ -42,11 +42,16 @@ import { calculateSettlements } from './utils/settlementEngine';
 import { exportTripCsv, exportTripPdf } from './utils/exportReport';
 import { tripApi, subscribeToTrip } from './services/tripApi';
 
-const STORAGE_TRIPS_KEY = 'tripsplit_royal_trips_v1';
+const LEGACY_TRIPS_KEYS = ['tripsplit_trips', 'tripsplit_royal_trips_v1'];
 const STORAGE_PROFILE_KEY = 'tripsplit_royal_profile_v1';
 const STORAGE_AUTH_KEY = 'tripsplit_auth_v1';
 
-const DEFAULT_TRIPS = [];
+const DEFAULT_PROFILE = {
+  name: 'You (Organizer)',
+  homeCity: 'Bengaluru',
+  upiHandle: 'traveler@okaxis',
+  travelStyle: 'Sunlit Explorer'
+};
 const MAX_VAULT_FILE_BYTES = 1.5 * 1024 * 1024; // 1.5 MB
 
 const BOOKING_CATALOG = {
@@ -120,10 +125,30 @@ function getMemberName(member) {
   return typeof member === 'string' ? member : member?.name || '';
 }
 
+function getUserIdentityKey(user) {
+  const identity = getUserIdentity(user);
+  return identity.userId || identity.email
+    ? `${identity.userId}|${identity.email}`
+    : null;
+}
+
 function getInitialTripIdFromUrl() {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
   return params.get('tripId') || null;
+}
+
+function getUserIdentity(user) {
+  return {
+    userId: String(user?.userId || user?.id || user?._id || '').trim(),
+    email: String(user?.email || '').trim().toLowerCase()
+  };
+}
+
+function getTripsStorageKey(user) {
+  const identity = getUserIdentity(user);
+  const userKey = identity.userId || identity.email;
+  return userKey ? `tripsplit_trips_${encodeURIComponent(userKey)}` : null;
 }
 
 function checkIsTripOrganizer(trip, currentProfile) {
@@ -173,32 +198,20 @@ export default function App() {
     }
   });
 
-  const [trips, setTrips] = useState(() => {
+  const [trips, setTrips] = useState([]);
+
+  const [profile, setProfile] = useState(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_TRIPS_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+      if (localStorage.getItem(STORAGE_AUTH_KEY) === 'true') {
+        const saved = localStorage.getItem(STORAGE_PROFILE_KEY);
+        if (saved) return JSON.parse(saved);
+      } else {
+        localStorage.removeItem(STORAGE_PROFILE_KEY);
       }
     } catch {
       // ignore storage errors
     }
-    return DEFAULT_TRIPS;
-  });
-
-  const [profile, setProfile] = useState(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_PROFILE_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {
-      // ignore storage errors
-    }
-    return {
-      name: 'You (Organizer)',
-      homeCity: 'Bengaluru',
-      upiHandle: 'traveler@okaxis',
-      travelStyle: 'Sunlit Explorer'
-    };
+    return DEFAULT_PROFILE;
   });
 
   const [activeTripId, setActiveTripId] = useState(() => getInitialTripIdFromUrl());
@@ -210,6 +223,15 @@ export default function App() {
   const [upiSettlementTx, setUpiSettlementTx] = useState(null);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [toast, setToast] = useState('');
+  const currentUserId = String(profile?.id || profile?._id || '').trim();
+  const currentUserEmail = String(profile?.email || '').trim().toLowerCase();
+  const currentUser = useMemo(
+    () => (isAuthenticated ? { userId: currentUserId, email: currentUserEmail } : null),
+    [isAuthenticated, currentUserId, currentUserEmail]
+  );
+  const currentUserKey = currentUser ? getUserIdentityKey(currentUser) : null;
+  const currentUserStorageKey = currentUser?.userId || currentUser?.email || null;
+  const hydratedTripsUserKey = useRef(null);
 
   // Quick expense form state
   const [expTitle, setExpTitle] = useState('');
@@ -239,31 +261,63 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Persist trips & profile locally
+  // Persist trips only after the current user's cache has been loaded.
   useEffect(() => {
+    const storageKey = currentUser && getTripsStorageKey(currentUser);
+    if (!storageKey || hydratedTripsUserKey.current !== currentUserKey) return;
     try {
-      localStorage.setItem(STORAGE_TRIPS_KEY, JSON.stringify(trips));
+      localStorage.setItem(storageKey, JSON.stringify(trips));
     } catch {
       // ignore quota errors
     }
-  }, [trips]);
+  }, [trips, currentUser, currentUserKey]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     try {
       localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
     } catch {
       // ignore quota errors
     }
-  }, [profile]);
+  }, [profile, isAuthenticated]);
 
-  // Fetch from MongoDB backend if available
+  // Load this user's cache first, then refresh it from MongoDB when available.
   useEffect(() => {
+    try {
+      LEGACY_TRIPS_KEYS.forEach((key) => localStorage.removeItem(key));
+    } catch {
+      // ignore storage errors
+    }
+
+    hydratedTripsUserKey.current = null;
+    if (!currentUser || !currentUserKey) return undefined;
+
     let mounted = true;
+    const storageKey = getTripsStorageKey(currentUser);
+    let cachedTrips = null;
+    try {
+      const saved = storageKey && localStorage.getItem(storageKey);
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) cachedTrips = parsed;
+    } catch {
+      // ignore invalid or unavailable cached data
+    }
+    hydratedTripsUserKey.current = currentUserKey;
+
+    if (cachedTrips) {
+      Promise.resolve().then(() => {
+        if (mounted && hydratedTripsUserKey.current === currentUserKey) {
+          setTrips(cachedTrips);
+        }
+      });
+    }
+
     tripApi
-      .getTrips?.()
+      .getTrips?.(currentUser)
       .then((remoteTrips) => {
         const list = Array.isArray(remoteTrips) ? remoteTrips : remoteTrips?.trips;
         if (mounted && Array.isArray(list)) {
+          hydratedTripsUserKey.current = currentUserKey;
           setTrips(list);
         }
       })
@@ -273,7 +327,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [currentUser, currentUserKey, currentUserStorageKey]);
 
   // Sync activeTripId with browser Back / Forward history
   useEffect(() => {
@@ -312,12 +366,29 @@ export default function App() {
     }
   };
 
+  const resetUserTripState = () => {
+    hydratedTripsUserKey.current = null;
+    setTrips([]);
+    setActiveTripId(null);
+  };
+
+  const handleSaveProfile = (nextProfile) => {
+    if (getUserIdentityKey(nextProfile) !== currentUserKey) {
+      resetUserTripState();
+    }
+    setProfile(nextProfile);
+    notify('Profile saved');
+  };
+
   const handleSignOut = () => {
     try {
       localStorage.removeItem(STORAGE_AUTH_KEY);
+      localStorage.removeItem(STORAGE_PROFILE_KEY);
     } catch {
       // ignore storage errors
     }
+    resetUserTripState();
+    setProfile(DEFAULT_PROFILE);
     setIsAuthenticated(false);
     goHome();
   };
@@ -342,9 +413,9 @@ export default function App() {
     [activeTrip, profile]
   );
 
-  // Subscribe to Socket.IO updates for active trip (keyed only on activeTripId)
+  // Subscribe to Socket.IO updates for the current user's active trip.
   useEffect(() => {
-    if (!activeTripId) return;
+    if (!activeTripId || !currentUserKey) return;
     const unsub = subscribeToTrip?.(activeTripId, (updatedTrip) => {
       if (!updatedTrip) return;
       setTrips((prev) =>
@@ -355,11 +426,11 @@ export default function App() {
           return currentId === incomingId || matchesClientId ? updatedTrip : t;
         })
       );
-    });
+    }, currentUser);
     return () => {
       unsub?.();
     };
-  }, [activeTripId]);
+  }, [activeTripId, currentUserKey, currentUser]);
 
   const memberNames = useMemo(() => {
     const raw = (activeTrip?.members || []).map(getMemberName).filter(Boolean);
@@ -381,7 +452,7 @@ export default function App() {
           return trip;
         }
         const nextTrip = typeof updater === 'function' ? updater(trip) : { ...trip, ...updater };
-        tripApi.syncTrip?.(id, nextTrip).catch(() => {});
+        tripApi.syncTrip?.(id, nextTrip, currentUser).catch(() => {});
         return nextTrip;
       })
     );
@@ -440,6 +511,8 @@ export default function App() {
       completedAt: null,
       organizerName: newTripData.organizerName || profile.name,
       organizerEmail: newTripData.organizerEmail || profile.email || '',
+      createdBy: currentUser?.userId || undefined,
+      ownerEmail: currentUser?.email || undefined,
       expenses: [],
       messages: [],
       votes: [],
@@ -454,8 +527,9 @@ export default function App() {
     notify(`Created "${created.title}"`);
 
     try {
-      const { _id, ...apiPayload } = created;
-      const savedTrip = await tripApi.createTrip?.(apiPayload);
+      const apiPayload = { ...created };
+      delete apiPayload._id;
+      const savedTrip = await tripApi.createTrip?.(apiPayload, currentUser);
       const resolvedTrip = savedTrip?.trip || savedTrip;
       const mongoId = resolvedTrip?._id || resolvedTrip?.id;
       if (resolvedTrip && mongoId) {
@@ -729,6 +803,9 @@ export default function App() {
       <AuthGate
         defaultProfile={profile}
         onAuthenticated={(userProfile) => {
+          if (getUserIdentityKey(userProfile) !== currentUserKey) {
+            resetUserTripState();
+          }
           setProfile((prev) => ({ ...prev, ...userProfile }));
           try {
             localStorage.setItem(STORAGE_AUTH_KEY, 'true');
@@ -911,10 +988,7 @@ export default function App() {
             profile={profile}
             tripCount={trips.length}
             totalSpend={overallSpend}
-            onSave={(nextProfile) => {
-              setProfile(nextProfile);
-              notify('Profile saved');
-            }}
+            onSave={handleSaveProfile}
             onClose={() => setShowProfileModal(false)}
           />
         )}
@@ -1649,10 +1723,7 @@ export default function App() {
           profile={profile}
           tripCount={trips.length}
           totalSpend={overallSpend}
-          onSave={(nextProfile) => {
-            setProfile(nextProfile);
-            notify('Profile saved');
-          }}
+          onSave={handleSaveProfile}
           onClose={() => setShowProfileModal(false)}
         />
       )}

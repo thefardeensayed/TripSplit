@@ -6,6 +6,8 @@ import mongoose from 'mongoose';
 import { Server as SocketIOServer } from 'socket.io';
 import tripRoutes from './routes/tripRoutes.js';
 import authRoutes from './routes/auth.js';
+import Trip from './models/Trip.js';
+import { buildAccessibleTripQuery, getSocketUserIdentity, hasUserIdentity } from './utils/tripAccess.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -40,9 +42,18 @@ app.use('/api/auth', authRoutes);
 app.use('/api/trips', tripRoutes);
 
 io.on('connection', (socket) => {
-  socket.on('subscribeToTrip', (tripId) => {
-    if (tripId) {
+  socket.on('subscribeToTrip', async (tripId) => {
+    if (!tripId) return;
+
+    const identity = getSocketUserIdentity(socket);
+    if (!hasUserIdentity(identity)) return;
+
+    try {
+      const trip = await Trip.findOne(buildAccessibleTripQuery(tripId, identity));
+      if (!trip) return;
       socket.join(String(tripId));
+    } catch (err) {
+      console.warn('Trip subscription failed:', err.message);
     }
   });
 

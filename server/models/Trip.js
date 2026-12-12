@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 
 const memberSchema = new mongoose.Schema({
   name: { type: String, required: true },
+  userId: { type: String, trim: true },
+  email: { type: String, lowercase: true, trim: true },
   role: { type: String, enum: ['ORGANIZER', 'CO_PLANNER', 'MEMBER'], default: 'MEMBER' }
 }, { _id: false });
 
@@ -42,6 +44,8 @@ const vaultDocSchema = new mongoose.Schema({
 const tripSchema = new mongoose.Schema(
   {
     id: { type: String, index: true },
+    createdBy: { type: String, trim: true },
+    ownerEmail: { type: String, lowercase: true, trim: true },
     mode: { type: String, enum: ['PERSONAL', 'GROUP'], default: 'GROUP' },
     title: { type: String, required: true },
     destination: { type: String, required: true },
