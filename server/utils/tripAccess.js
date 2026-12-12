@@ -39,7 +39,12 @@ export function buildTripAccessQuery(identity) {
     conditions.push({ createdBy: normalized.userId }, { 'members.userId': normalized.userId });
   }
   if (normalized.email) {
-    conditions.push({ ownerEmail: normalized.email }, { 'members.email': normalized.email });
+    conditions.push(
+      { ownerEmail: normalized.email },
+      { organizerEmail: normalized.email },
+      { createdByEmail: normalized.email },
+      { 'members.email': normalized.email }
+    );
   }
 
   return { $or: conditions };

@@ -151,6 +151,36 @@ function getTripsStorageKey(user) {
   return userKey ? `tripsplit_trips_${encodeURIComponent(userKey)}` : null;
 }
 
+function belongsToUser(trip, user) {
+  const identity = getUserIdentity(user);
+  if (
+    identity.userId &&
+    [trip?.createdBy, trip?.ownerId].some((id) => String(id || '').trim() === identity.userId)
+  ) {
+    return true;
+  }
+
+  const emails = [
+    trip?.ownerEmail,
+    trip?.organizerEmail,
+    trip?.createdByEmail,
+    ...(Array.isArray(trip?.members) ? trip.members.map((member) => member?.email) : [])
+  ];
+  return Boolean(
+    identity.email &&
+    emails.some((email) => String(email || '').trim().toLowerCase() === identity.email)
+  );
+}
+
+function mergeTrips(...lists) {
+  const byId = new Map();
+  for (const trip of lists.flat()) {
+    const id = trip?._id || trip?.id || trip?.clientId;
+    if (trip && id) byId.set(String(id), trip);
+  }
+  return [...byId.values()];
+}
+
 function checkIsTripOrganizer(trip, currentProfile) {
   if (!trip) return false;
 
@@ -283,28 +313,42 @@ export default function App() {
 
   // Load this user's cache first, then refresh it from MongoDB when available.
   useEffect(() => {
-    try {
-      LEGACY_TRIPS_KEYS.forEach((key) => localStorage.removeItem(key));
-    } catch {
-      // ignore storage errors
-    }
-
     hydratedTripsUserKey.current = null;
     if (!currentUser || !currentUserKey) return undefined;
 
     let mounted = true;
     const storageKey = getTripsStorageKey(currentUser);
-    let cachedTrips = null;
+    let cachedTrips = [];
     try {
       const saved = storageKey && localStorage.getItem(storageKey);
       const parsed = saved ? JSON.parse(saved) : [];
       if (Array.isArray(parsed)) cachedTrips = parsed;
     } catch {
-      // ignore invalid or unavailable cached data
+      // ignore invalid or unavailable scoped cache data
+    }
+
+    for (const legacyKey of LEGACY_TRIPS_KEYS) {
+      try {
+        const legacySaved = localStorage.getItem(legacyKey);
+        if (!legacySaved) continue;
+        const legacyTrips = JSON.parse(legacySaved);
+        if (!Array.isArray(legacyTrips)) {
+          localStorage.removeItem(legacyKey);
+          continue;
+        }
+        cachedTrips = mergeTrips(
+          cachedTrips,
+          legacyTrips.filter((trip) => belongsToUser(trip, currentUser))
+        );
+        localStorage.setItem(storageKey, JSON.stringify(cachedTrips));
+        localStorage.removeItem(legacyKey);
+      } catch {
+        // Keep legacy cache data if it cannot be safely migrated.
+      }
     }
     hydratedTripsUserKey.current = currentUserKey;
 
-    if (cachedTrips) {
+    if (cachedTrips.length > 0) {
       Promise.resolve().then(() => {
         if (mounted && hydratedTripsUserKey.current === currentUserKey) {
           setTrips(cachedTrips);
@@ -318,7 +362,7 @@ export default function App() {
         const list = Array.isArray(remoteTrips) ? remoteTrips : remoteTrips?.trips;
         if (mounted && Array.isArray(list)) {
           hydratedTripsUserKey.current = currentUserKey;
-          setTrips(list);
+          setTrips((currentTrips) => mergeTrips(currentTrips, list));
         }
       })
       .catch(() => {
